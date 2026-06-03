@@ -25,9 +25,19 @@ export default function Home() {
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ creator_name: name.trim() }),
       });
-      const data = await res.json();
+      const data = await res.json().catch(() => ({}));
+      // Guard against the API returning a non-2xx OR a payload without `id` —
+      // navigating to /create/${undefined} sends users into a broken editor
+      // they can't save from (any subsequent PUT hits /api/bombs/undefined).
+      if (!res.ok || !data?.id || typeof data.id !== "string") {
+        console.error("[create-bomb] bad response:", res.status, data);
+        alert("Couldn't start a new lovebomb (server is grumpy). Please try again in a moment!");
+        setLoading(false);
+        return;
+      }
       router.push(`/create/${data.id}`);
-    } catch {
+    } catch (err) {
+      console.error("[create-bomb] network error:", err);
       alert("Something went wrong. Please try again!");
       setLoading(false);
     }

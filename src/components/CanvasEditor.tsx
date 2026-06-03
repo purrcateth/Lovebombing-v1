@@ -1374,9 +1374,31 @@ export default function CanvasEditor({
         multiplier: 0.5,
       });
 
+      // Rescue: if we landed here with a broken bombId (e.g. the initial
+      // POST /api/bombs failed during a Supabase blip and the user got routed
+      // to /create/undefined), create a fresh bomb now so we don't lose work.
+      let effectiveBombId = bombId;
+      const isValidUuid = typeof bombId === "string"
+        && /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(bombId);
+      if (!isCollaborative && !isValidUuid) {
+        console.warn("[Save] bombId invalid, creating new bomb:", bombId);
+        const r = await fetch("/api/bombs", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ creator_name: creatorName || "anonymous" }),
+        });
+        const d = await r.json().catch(() => ({}));
+        if (!r.ok || !d?.id) {
+          throw new Error("Could not create a bomb to save into");
+        }
+        effectiveBombId = d.id;
+        // Update the URL so the share link will work and refreshes don't break again
+        try { window.history.replaceState(null, "", `/create/${effectiveBombId}`); } catch { /* swallow */ }
+      }
+
       const endpoint = isCollaborative
-        ? `/api/bombs/${bombId}/layer`
-        : `/api/bombs/${bombId}`;
+        ? `/api/bombs/${effectiveBombId}/layer`
+        : `/api/bombs/${effectiveBombId}`;
 
       const userBeatData = beatData.tracks.some((t) => t.pattern.some(Boolean)) ? beatData : null;
 
@@ -1434,7 +1456,7 @@ export default function CanvasEditor({
       }
 
       const origin = window.location.origin;
-      const link = `${origin}/bomb/${bombId}`;
+      const link = `${origin}/bomb/${effectiveBombId}`;
       setShareLink(link);
       setShowSharePopup(true);
     } catch {
